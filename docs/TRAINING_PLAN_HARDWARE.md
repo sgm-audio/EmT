@@ -101,29 +101,56 @@ Confidence in the overall plan succeeding: **~85%** (Kaggle path proven-able; th
 
 ## 5. Local Run Results (2026-11-26)
 
-Ran the CPU path end-to-end on the Ryzen AI 7 350:
-
+### Run A — CPU, synthetic data (80 steps)
 ```
 $ .\.venv-train\Scripts\python.exe training/train.py \
     --config training/configs/laptop_rtx4070.yaml \
     --device cpu --no-amp --steps 80 --output-dir runs/local_cpu --loss hybrid
 ```
-
-- Device: cpu, amp=False, 2,262 params, synthetic sinusoids (no local dataset)
-- Loss: hybrid, 2.746856 → 2.372118 over 80 steps (~15 s/step)
+- Device: cpu, amp=False, 2,262 params, synthetic sinusoids
+- Loss: hybrid, 2.746856 → 2.372118 (~15 s/step)
 - Exported: `runs/local_cpu/plugin_weights.bin` (20,664 bytes) + `config.h`
-- Installed: `src/config.h`, `models/trained_model.bin`
+- Validation: **PASSED** — Header: layers=3 ds=16 dm=1 di=64 nh=2 hd=32; forward pass OK, non-zero deterministic output, no NaN/Inf
+- CppParity (4/4): **PASSED**, max abs diff 1.19e-07
+- Benchmark `train4070 --layers 3 --budget-pct 25`: **PASSED** — 4.08 µs/sample = 19.6% of one core at 48 kHz
 
-Validation:
-- `python scripts/validate_export.py models/trained_model.bin` → **PASSED**
-  - Header: layers=3 ds=16 dm=1 di=64 nh=2 hd=32 (train4070 shape)
-  - Forward pass OK, non-zero deterministic output, no NaN/Inf
-- CppParity tests (4/4): **PASSED**, max abs diff 1.19e-07 (tolerance 1e-5)
-- Benchmark `train4070 --layers 3 --budget-pct 25`: **PASSED**
-  - 4.08 µs/sample = 19.6% of one core at 48 kHz (budget: 25%)
-- CMake/Ninja/Clang build: **OK** (required Windows fixes: `NOMINMAX` in 7 test files, `std::numeric_limits::max()` macro fix, `/STACK` → `-Wl,--stack` for Clang, `config.h` MAX_* as safe upper bounds)
+### Run B — CPU, real data (5 steps, from Kaggle dataset)
+Downloaded `sapanmankad/gujarati-spoken-digits-dataset` from Kaggle (1940 WAV files) to `data/kaggle_dl/`.
+```
+$ .\.venv-train\Scripts\python.exe training/train.py \
+    --config training/configs/laptop_rtx4070.yaml \
+    --device cpu --no-amp --steps 5 --dataset-dir data/kaggle_dl --output-dir runs/local_real_short --loss hybrid
+```
+- Loss: hybrid, 0.089746 after 5 steps (~20 s/step on real WAV data)
+- Exported: `runs/local_real_short/plugin_weights.bin` (20,664 bytes)
+- Validation: **PASSED** — forward pass OK, range [-3.4687, 3.8282], non-zero deterministic output
 
-Remaining to reach "functional plugin":
-- [ ] Train on real audio data (not synthetic) — Kaggle (CUDA T4) recommended for speed
-- [ ] Load `build/src/clap/EmTSynth.clap`/`EmTFx.clap` in a DAW and confirm audio passes through
-- [ ] clap-validator (not installed on this machine; skipped)
+### Run C — Kaggle GPU (in progress)
+- Kernel: `scottmills306/emt-mamba-3-plugin-training` (kernelId 147764869)
+- URL: https://www.kaggle.com/code/scottmills306/emt-mamba-3-plugin-training
+- Status: RUNNING (T4 GPU, provisioning/installing PyTorch CUDA)
+- Kernel will train on real audio, export `plugin_weights.bin` + `config.h` to `/kaggle/working/runs/kaggle_run1/`
+- After completion, download artifacts and install:
+  ```
+  cp runs/kaggle_run1/config.h src/config.h
+  cp runs/kaggle_run1/plugin_weights.bin models/trained_model.bin
+  ```
+
+---
+
+## 6. Build fixes applied (Windows + Clang)
+
+| File | Fix |
+|------|-----|
+| `tests/benchmark_ssm_block.cpp` | `#define NOMINMAX` |
+| `tests/test_clap_state.cpp` | `#define NOMINMAX` |
+| `tests/test_conditioning.cpp` | `#define NOMINMAX` |
+| `tests/test_cpp_parity.cpp` | `#define NOMINMAX` |
+| `tests/test_dsp_helpers.cpp` | `#define NOMINMAX` |
+| `tests/test_recurrence_kernel.cpp` | `#define NOMINMAX` |
+| `tests/test_stability.cpp` | `#define NOMINMAX` |
+| `tests/test_weight_loader.cpp` | `std::numeric_limits::max()` → `(std::numeric_limits<uint64_t>::max)()` |
+| `tests/CMakeLists.txt` | `/STACK` → `-Wl,--stack=0x1000000` for Clang |
+| `src/clap/CMakeLists.txt` | `/STACK` → `-Wl,--stack=0x1000000` for Clang |
+| `src/config.h` | MAX_* as `max(actual, safe_minimum)` upper bounds |
+| `scripts/export_mamba_weights.py` | `generate_config_h` uses `max(actual, safe_minimum)` |
