@@ -1,0 +1,55 @@
+# Ryzen AI 7 350 (Zen 5, 8C/16T) — CPU-only Mamba-3 config for DISTORTION FX
+#
+# Optimized for AVX2/AVX-512 via PyTorch CPU backend (OpenBLAS).
+# Target: Train a paired dry->wet distortion model that fits the
+# plugin's real-time budget after export. Estimated RAM ~2-4 GB at batch_size=16.
+# No GPU required — runs on Windows, WSL2, or Linux.
+#
+# Architecture notes:
+# - d_model=1 for scalar raw audio (mono waveform)
+# - d_inner=64, nheads=2, headdim=32 → ~160K params (4 layers)
+# - cond_dim=64 for FiLM conditioning (pitch/vel/timbre/knobs)
+# - mimo_rank=1 (rank > 1 refused by exporter and loader)
+# - seq_len=2048 balances context window vs. memory/throughput
+# - 4 layers = ~17 µs/sample on Zen 5 (within 20.8 µs budget at 48 kHz)
+
+# Architecture
+d_state: 16
+d_model: 1
+d_inner: 64
+nheads: 2
+headdim: 32
+num_layers: 4
+mimo_rank: 1
+cond_dim: 64
+
+# Objective
+# hybrid = pre-emphasis L1 + SI-SDR + multi-resolution STFT (recommended for effects)
+loss: hybrid
+loss_weights: {time: 1.0, sisdr: 1.0, stft: 1.0}
+loss_preemph: 0.97
+
+# Paired (dry/wet) effect training
+# Point --dataset-dir at a folder containing dry/ and wet/ subfolders
+# Sample i of dry must align with sample i of wet (zero look-ahead model)
+
+# Training
+batch_size: 16          # Larger batch = better BLAS utilization on CPU
+seq_len: 2048
+sample_rate: 48000
+epochs: 50
+lr: 5.0e-4
+weight_decay: 0.01
+betas: [0.9, 0.999]
+grad_accum: 1           # Effective batch = 16
+optimizer: adamw
+scheduler: cosine
+warmup_steps: 1000
+save_every: 500
+seed: 42
+
+# Performance
+amp: false              # No AMP on CPU (FP32 only)
+num_workers: 8          # DataLoader workers (use all physical cores)
+device: cpu             # Explicit CPU device
+paired: true            # Enable paired dry/wet mode
