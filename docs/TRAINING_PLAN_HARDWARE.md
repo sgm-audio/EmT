@@ -45,6 +45,10 @@ Machine: **AMD Ryzen AI 7 350** (8C/16T, Strix Point, iGPU Radeon 860M = gfx1150
 
 ### Phase 1 — Kaggle training (primary)
 1. Create a Kaggle notebook, enable **GPU (T4 ×2, ~16 GB VRAM each)**, attach ~30 h weekly quota.
+   - **Auth:** Kaggle CLI/API requires auth. Install `kaggle` (pip), then either:
+     - `kaggle auth login` (OAuth web flow), or
+     - generate a token at https://www.kaggle.com/settings/api and set `KAGGLE_API_TOKEN` or save to `~/.kaggle/access_token`.
+   - Verified locally: `kaggle` CLI v2.2.5 and `import kaggle` (v2.2.5) both work once authenticated.
 2. Upload the repo's `training/` folder (or the whole repo) and your audio dataset.
    - For the FX plugin: folder with `dry/` and `wet/` subfolders, sample-aligned (this model has zero look-ahead).
    - For the synth: folder of mono WAV/FLAC/MP3 (next-sample prediction).
