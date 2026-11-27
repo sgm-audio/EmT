@@ -491,7 +491,7 @@ TEST(WeightLoaderPath, RejectsOverflowAndMisalignedPayloadAndHeadOverflow) {
         hdr.cond_dim = 4;
         hdr.quantization = static_cast<uint32_t>(QuantFormat::Int8Tensor);
         hdr.q_metadata_size = 32;
-        hdr.weight_data_size = std::numeric_limits<uint64_t>::max() - 16ULL;
+        hdr.weight_data_size = (std::numeric_limits<uint64_t>::max)() - 16ULL;
         std::FILE* f = std::fopen(tmp.path, "wb");
         ASSERT_NE(f, nullptr);
         std::fwrite(&hdr, sizeof(hdr), 1, f);

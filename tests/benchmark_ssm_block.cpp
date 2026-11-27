@@ -1,3 +1,4 @@
+#define NOMINMAX
 // tests/benchmark_ssm_block.cpp
 //
 // Real-time cost benchmark for the SSM inference core.

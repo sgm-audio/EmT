@@ -1,3 +1,4 @@
+#define NOMINMAX
 // tests/test_cpp_parity.cpp
 //
 // P0-2: C++ vs NumPy reference parity test at 1e-5 tolerance.

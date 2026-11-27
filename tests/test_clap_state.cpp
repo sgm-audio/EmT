@@ -1,3 +1,4 @@
+#define NOMINMAX
 // tests/test_clap_state.cpp
 //
 // Exercises the CLAP state extension for both the FX and Synth plugins:

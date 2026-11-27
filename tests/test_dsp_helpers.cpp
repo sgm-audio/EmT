@@ -1,3 +1,4 @@
+#define NOMINMAX
 // Regression vectors for the header-only RT DSP helpers in src/dsp/ that the
 // synth and FX plugins share (Phase 1 #8): one-pole parameter smoothing,
 // the 4-state bypass crossfade machine, the per-voice amplitude envelope,

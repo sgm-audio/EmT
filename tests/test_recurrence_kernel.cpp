@@ -1,3 +1,4 @@
+#define NOMINMAX
 // tests/test_recurrence_kernel.cpp
 //
 // Pins for the extracted recurrence kernel (src/core/recurrence_kernel.h).

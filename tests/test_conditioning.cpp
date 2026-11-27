@@ -1,3 +1,4 @@
+#define NOMINMAX
 // tests/test_conditioning.cpp
 // Mamba-3 FiLM conditioning tests
 

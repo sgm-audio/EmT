@@ -67,9 +67,15 @@ PREFIX ""
 # 16 MB stack reserve so clap-validator child processes (one per test)
 # inherit enough stack for SSMWeights + SSMBlock working set.
 # The plugin DLL's /STACK doesn't apply to the validator's children.
-set_target_properties(mamba_synth PROPERTIES
-LINK_FLAGS "/STACK:16777216"
-)
+if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+    set_target_properties(mamba_synth PROPERTIES
+    LINK_FLAGS "/STACK:16777216"
+    )
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set_target_properties(mamba_synth PROPERTIES
+    LINK_FLAGS "-Wl,--stack=0x1000000"
+    )
+endif()
 target_link_libraries(mamba_synth PRIVATE user32 gdi32)
 install(TARGETS mamba_synth DESTINATION "C:/Program Files/Common Files/CLAP")
 endif()
