@@ -142,7 +142,7 @@ $ .\.venv-train\Scripts\python.exe training/train.py \
 |-------|--------|---------|
 | `scripts/validate_export.py` | ✅ PASSED | Non-zero deterministic output, no NaN/Inf, header ds16/dm1/di64/nh2/3layers |
 | CppParity (4/4 tests) | ✅ PASSED | Max abs diff 1.19e-07 (tolerance 1e-5) |
-| Benchmark `train4070 --layers 3` | ✅ PASSED (realistic blocks) | Block 256: 4.10 µs = 19.7% of one core @ 48 kHz; Block 512: 4.04 µs = 19.4% (budget: 25%) |
+| Benchmark `train4070 --layers 3` | ✅ PASSED (SSE2 SIMD, all blocks) | Block 64: 4.25 µs = 20.4%; Block 128: 3.24 µs = 15.6%; Block 256: 3.27 µs = 15.7%; Block 512: 3.27 µs = 15.7% of one core @ 48 kHz (budget: 25%) |
 | clap-validator | ✅ PASSED | 81 tests run, 68 passed, 0 failed, 0 warnings, 13 skipped (skips = preset-discovery) |
 
 
@@ -162,3 +162,37 @@ $ .\.venv-train\Scripts\python.exe training/train.py \
 | `src/clap/CMakeLists.txt` | `/STACK` → `-Wl,--stack=0x1000000` for Clang |
 | `src/config.h` | MAX_* as `max(actual, safe_minimum)` upper bounds |
 | `scripts/export_mamba_weights.py` | `generate_config_h` uses `max(actual, safe_minimum)` |
+
+---
+
+## 7. SIMD Optimization (2026-11-26)
+
+Added SSE2 vectorization to the SSM block for real-time audio performance on
+the Ryzen AI 7 350 / Radeon 860M:
+
+### Files changed
+
+| File | Change |
+|------|--------|
+| `src/core/recurrence_kernel.h` | `two_term_head()` vectorizes over state-index (4 floats via `_mm_loadu_ps`/`_mm_mul_ps`/`_mm_add_ps`), preserving per-element arithmetic order |
+| `src/core/simd_helpers.h` | Added `sum_of_squares()` with SSE2 horizontal add for RMSNorm energy |
+| `src/core/ssm_block.cpp` | `step_rmsnorm_bc()` uses `simd::sum_of_squares()` for B and C rows |
+
+### Results (train4070, 3 layers, 48 kHz, Release build)
+
+| Block | Before | After | % of Core | Status |
+|-------|--------|-------|-----------|--------|
+| 64 | 7.382 µs | **4.254 µs** | 20.4% | PASS |
+| 128 | 5.805 µs | **3.243 µs** | 15.6% | PASS |
+| 256 | 4.097 µs | **3.265 µs** | 15.7% | PASS |
+| 512 | 4.035 µs | **3.269 µs** | 15.7% | PASS |
+
+**Benchmark gate: FAIL → PASS** (all configurations now within the 25% budget).
+Worst case improved 42% (35.4% → 20.4% of one core).
+
+### Verification
+
+- CppParity: 4/4 PASS, max abs diff 1.19e-07 (tolerance 1e-5)
+- clap-validator: 68 passed, 0 failed, 13 skipped
+- Scalar fallback preserved for non-SSE2 platforms
+
