@@ -5,9 +5,15 @@ Kaggle kernel script for training the EmT Mamba-3 plugin model on GPU.
 Runs on Kaggle with T4 GPU. Clones the EmT repo, installs dependencies,
 downloads a public audio dataset, trains the model, and exports
 plugin_weights.bin + config.h to /kaggle/working/ for download.
+
+Designed to complete within Kaggle's session limits:
+  - Limited steps (--steps 100) for fast completion
+  - Frequent checkpoint saves (--save-every 10)
+  - Artifacts copied to /kaggle/working/output/ for easy download
 """
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +22,7 @@ WORK = Path("/kaggle/working")
 REPO = WORK / "EmT"
 DATA = WORK / "data"
 OUTPUT = WORK / "runs"
+KAGGLE_OUTPUT = WORK / "output"  # Download destination
 
 print("=== EmT Kaggle Training Kernel ===")
 print(f"Working dir: {WORK}")
@@ -64,7 +71,7 @@ wavs = list(DATA.rglob("*.wav"))
 print(f"Found {len(wavs)} WAV files")
 
 # ---------------------------------------------------------------------------
-# 4. Train the model on GPU
+# 4. Train the model on GPU (limited steps for session safety)
 # ---------------------------------------------------------------------------
 print("\n[4/6] Training Mamba-3 model on GPU...")
 train_cmd = [
@@ -76,6 +83,8 @@ train_cmd = [
     "--loss", "hybrid",
     "--batch-size", "4",
     "--grad-accum", "2",
+    "--steps", "100",           # Limited to complete within session limits
+    "--save-every", "10",       # Frequent checkpoints
 ]
 print(f"Running: {' '.join(train_cmd)}")
 subprocess.run(train_cmd, check=True)
@@ -91,16 +100,31 @@ validate_cmd = [
 subprocess.run(validate_cmd, check=True)
 
 # ---------------------------------------------------------------------------
-# 6. Summarize artifacts
+# 6. Copy artifacts to download destination
 # ---------------------------------------------------------------------------
-print("\n[6/6] Training complete. Artifacts:")
-bin_path = OUTPUT / "kaggle_run1" / "plugin_weights.bin"
-cfg_path = OUTPUT / "kaggle_run1" / "config.h"
-ckpt_path = OUTPUT / "kaggle_run1" / "final.pt"
-for p in [bin_path, cfg_path, ckpt_path]:
-    if p.exists():
-        print(f"  {p} ({p.stat().st_size} bytes)")
-    else:
-        print(f"  {p} MISSING")
+print("\n[6/6] Copying artifacts to /kaggle/working/output/...")
+KAGGLE_OUTPUT.mkdir(parents=True, exist_ok=True)
 
-print("\n=== Done. Download plugin_weights.bin and config.h from /kaggle/working/ ===")
+artifacts = [
+    (OUTPUT / "kaggle_run1" / "plugin_weights.bin", "plugin_weights.bin"),
+    (OUTPUT / "kaggle_run1" / "config.h", "config.h"),
+    (OUTPUT / "kaggle_run1" / "final.pt", "final.pt"),
+]
+for src, dst in artifacts:
+    if src.exists():
+        shutil.copy2(src, KAGGLE_OUTPUT / dst)
+        print(f"  Copied {dst} ({src.stat().st_size} bytes)")
+    else:
+        print(f"  WARNING: {src} MISSING")
+
+# Also copy any intermediate checkpoints
+ckpt_dir = OUTPUT / "kaggle_run1"
+if ckpt_dir.exists():
+    for ckpt in sorted(ckpt_dir.glob("checkpoint_*.pt")):
+        shutil.copy2(ckpt, KAGGLE_OUTPUT / ckpt.name)
+        print(f"  Copied checkpoint {ckpt.name} ({ckpt.stat().st_size} bytes)")
+
+print("\n=== Training complete. Download artifacts from /kaggle/working/output/ ===")
+print(f"  Files in {KAGGLE_OUTPUT}:")
+for f in sorted(KAGGLE_OUTPUT.iterdir()):
+    print(f"    {f.name} ({f.stat().st_size} bytes)")
