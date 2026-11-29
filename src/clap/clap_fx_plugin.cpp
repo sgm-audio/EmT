@@ -70,6 +70,13 @@ static bool fx_init(const clap_plugin_t* plugin) {
     f->bypass_fade.store(0.0f, std::memory_order_relaxed);
     f->weight_path[0] = '\0';
     f->thread_check.set_host(f->host);
+
+    // Auto-load trained weights so the FX passes audio immediately on load.
+    // Tries EMT_WEIGHTS/MAMBA_WEIGHTS env vars, then models/trained_model.bin,
+    // then models/test_model.bin.  Non-fatal: init succeeds even with no
+    // weights file (plugin runs as a dry-through gain/mix).
+    fx_load_weights(f, "");
+
     return true;
 }
 
@@ -298,10 +305,27 @@ static const clap_plugin_tail_t s_fx_tail = {fx_tail_get};
 // Shared stream serialization helpers provided by clap/clap_common_utils.h
 
 bool fx_load_weights(FxState* f, const char* path) {
-    if (!f || !path || path[0] == '\0') return false;
+    if (!f) return false;
 
     WeightLoader tmp_loader;
-    if (tmp_loader.load(path) != LoadError::Ok) return false;
+    LoadError rc;
+
+    if (path && *path) {
+        // Explicit path given (e.g. from state restoration).
+        rc = tmp_loader.load(path);
+    } else {
+        // No path: try resolution order — env vars, then module-relative /
+        // CWD-relative trained_model.bin, then documented test_model.bin.
+        rc = tmp_loader.load("");          // EMT_WEIGHTS / MAMBA_WEIGHTS + <module>/models/test_model.bin
+        if (rc != LoadError::Ok) {
+            rc = tmp_loader.load("models/trained_model.bin");
+        }
+        if (rc != LoadError::Ok) {
+            rc = tmp_loader.load("models/test_model.bin");  // documented default
+        }
+    }
+
+    if (rc != LoadError::Ok) return false;
 
     const auto& hdr = tmp_loader.header();
     if (!WeightLoader::fits_in_static_weights_with(hdr)) {

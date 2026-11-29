@@ -138,6 +138,12 @@ static bool plugin_init(const clap_plugin_t* plugin) {
 
     m->weight_path[0] = '\0';
 
+    // Auto-load trained weights so the synth produces sound immediately on load.
+    // Tries EMT_WEIGHTS/MAMBA_WEIGHTS env vars, then models/trained_model.bin,
+    // then models/test_model.bin.  Non-fatal: init succeeds even with no
+    // weights file (voices run the SSM core but output zeros until weights load).
+    m->load_weights("");
+
     // Initialize thread-check helper with the host we were created with.
     m->thread_check.set_host(m->host);
 
@@ -854,12 +860,24 @@ static const clap_plugin_t s_plugin_class = {
 };
 
 bool MambaSynth::load_weights(const char* path) {
-    if (!path || path[0] == '\0') return false;
-
-    // Load into a local WeightLoader so failed loads leave the currently
-    // active engine, config, and weight_path completely untouched.
+    // Allow empty/null path: try resolution order (env vars, then
+    // models/trained_model.bin, then models/test_model.bin).
     WeightLoader tmp_loader;
-    if (tmp_loader.load(path) != LoadError::Ok) return false;
+    LoadError rc;
+
+    if (path && *path) {
+        rc = tmp_loader.load(path);
+    } else {
+        rc = tmp_loader.load("");
+        if (rc != LoadError::Ok) {
+            rc = tmp_loader.load("models/trained_model.bin");
+        }
+        if (rc != LoadError::Ok) {
+            rc = tmp_loader.load("models/test_model.bin");
+        }
+    }
+
+    if (rc != LoadError::Ok) return false;
 
     const auto& hdr = tmp_loader.header();
     if (!WeightLoader::fits_in_static_weights_with(hdr)) {
