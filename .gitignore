@@ -12,6 +12,9 @@ Thumbs.db
 *.user
 *.suo
 
+# Downloaded datasets (can be re-downloaded from Kaggle)
+data/
+
 # Training / test outputs
 runs/
 models/
