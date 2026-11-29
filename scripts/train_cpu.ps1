@@ -37,8 +37,6 @@ param(
     [switch]$NoAmp,
     [string]$Resume,            # Path to checkpoint .pt to resume from
     [switch]$Validate,          # Run validate_export.py after training
-    [int]$SaveEvery = 100,
-    [int]$LogEvery = 10
 )
 
 $ErrorActionPreference = "Stop"
@@ -107,8 +105,6 @@ $trainArgs = @(
     "--batch-size", $BatchSize
     "--grad-accum", $GradAccum
     "--steps", $Steps
-    "--save-every", $SaveEvery
-    "--log-every", $LogEvery
 )
 
 if ($DatasetDir) {

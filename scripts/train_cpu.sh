@@ -35,8 +35,6 @@ SMOKE_TEST=0
 NO_AMP=0
 RESUME=""
 VALIDATE=0
-SAVE_EVERY=100
-LOG_EVERY=10
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -51,8 +49,6 @@ while [[ $# -gt 0 ]]; do
         --grad-accum) GRAD_ACCUM="$2"; shift 2 ;;
         --lr) LR="$2"; shift 2 ;;
         --seq-len) SEQ_LEN="$2"; shift 2 ;;
-        --save-every) SAVE_EVERY="$2"; shift 2 ;;
-        --log-every) LOG_EVERY="$2"; shift 2 ;;
         --smoke-test) SMOKE_TEST=1; shift ;;
         --no-amp) NO_AMP=1; shift ;;
         --resume) RESUME="$2"; shift 2 ;;
@@ -96,8 +92,6 @@ ARGS+=("-Steps" "$STEPS")
 ARGS+=("-Loss" "$LOSS")
 ARGS+=("-BatchSize" "$BATCH_SIZE")
 ARGS+=("-GradAccum" "$GRAD_ACCUM")
-ARGS+=("-SaveEvery" "$SAVE_EVERY")
-ARGS+=("-LogEvery" "$LOG_EVERY")
 
 if [[ $USE_TMUX -eq 1 ]]; then ARGS+=("-UseTmux"); fi
 if [[ $SMOKE_TEST -eq 1 ]]; then ARGS+=("-SmokeTest"); fi

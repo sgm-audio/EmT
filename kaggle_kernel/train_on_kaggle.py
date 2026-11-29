@@ -84,7 +84,6 @@ train_cmd = [
     "--batch-size", "4",
     "--grad-accum", "2",
     "--steps", "100",           # Limited to complete within session limits
-    "--save-every", "10",       # Frequent checkpoints
 ]
 print(f"Running: {' '.join(train_cmd)}")
 subprocess.run(train_cmd, check=True)
