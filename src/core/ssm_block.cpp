@@ -218,29 +218,23 @@ void SSMBlock::step_rmsnorm_bc(const float* B_ptr, const float* C_ptr,
     for (size_t g = 0; g < num_bc_heads_; ++g) {
         for (size_t r = 0; r < mimo_rank_; ++r) {
             for (size_t h = 0; h < nheads_; ++h) {
-                float rms = 0.0f;
-                for (size_t s = 0; s < d_state_; ++s) {
-                    size_t idx = (g * nheads_ + h) * mimo_rank_ * d_state_
-                               + r * d_state_ + s;
-                    float val = B_ptr[idx];
-                    rms += val * val;
-                }
-                rms = std::sqrt(rms / static_cast<float>(d_state_) + 1e-5f);
+                const size_t base = (g * nheads_ + h) * mimo_rank_ * d_state_
+                                  + r * d_state_;
+                const float* B_row = B_ptr + base;
+                float* B_norm_row = B_norm + base;
+                float rss = simd::sum_of_squares(B_row, d_state_);
+                float rms = std::sqrt(rss / static_cast<float>(d_state_) + 1e-5f);
                 if (!std::isfinite(rms) || rms <= 0.0f) {
                     for (size_t s = 0; s < d_state_; ++s) {
-                        size_t idx = (g * nheads_ + h) * mimo_rank_ * d_state_
-                                   + r * d_state_ + s;
-                        B_norm[idx] = weights_.B_bias[h][r][s];
+                        B_norm_row[s] = weights_.B_bias[h][r][s];
                     }
                     continue;
                 }
                 float inv_rms = 1.0f / rms;
                 for (size_t s = 0; s < d_state_; ++s) {
-                    size_t idx = (g * nheads_ + h) * mimo_rank_ * d_state_
-                               + r * d_state_ + s;
-                    float v = B_ptr[idx] * inv_rms * weights_.B_norm_weight[s]
+                    float v = B_row[s] * inv_rms * weights_.B_norm_weight[s]
                             + weights_.B_bias[h][r][s];
-                    B_norm[idx] = std::isfinite(v) ? v : 0.0f;
+                    B_norm_row[s] = std::isfinite(v) ? v : 0.0f;
                 }
             }
         }
@@ -249,29 +243,23 @@ void SSMBlock::step_rmsnorm_bc(const float* B_ptr, const float* C_ptr,
     for (size_t g = 0; g < num_bc_heads_; ++g) {
         for (size_t r = 0; r < mimo_rank_; ++r) {
             for (size_t h = 0; h < nheads_; ++h) {
-                float rms = 0.0f;
-                for (size_t s = 0; s < d_state_; ++s) {
-                    size_t idx = (g * nheads_ + h) * mimo_rank_ * d_state_
-                               + r * d_state_ + s;
-                    float val = C_ptr[idx];
-                    rms += val * val;
-                }
-                rms = std::sqrt(rms / static_cast<float>(d_state_) + 1e-5f);
+                const size_t base = (g * nheads_ + h) * mimo_rank_ * d_state_
+                                  + r * d_state_;
+                const float* C_row = C_ptr + base;
+                float* C_norm_row = C_norm + base;
+                float rss = simd::sum_of_squares(C_row, d_state_);
+                float rms = std::sqrt(rss / static_cast<float>(d_state_) + 1e-5f);
                 if (!std::isfinite(rms) || rms <= 0.0f) {
                     for (size_t s = 0; s < d_state_; ++s) {
-                        size_t idx = (g * nheads_ + h) * mimo_rank_ * d_state_
-                                   + r * d_state_ + s;
-                        C_norm[idx] = weights_.C_bias[h][r][s];
+                        C_norm_row[s] = weights_.C_bias[h][r][s];
                     }
                     continue;
                 }
                 float inv_rms = 1.0f / rms;
                 for (size_t s = 0; s < d_state_; ++s) {
-                    size_t idx = (g * nheads_ + h) * mimo_rank_ * d_state_
-                               + r * d_state_ + s;
-                    float v = C_ptr[idx] * inv_rms * weights_.C_norm_weight[s]
+                    float v = C_row[s] * inv_rms * weights_.C_norm_weight[s]
                             + weights_.C_bias[h][r][s];
-                    C_norm[idx] = std::isfinite(v) ? v : 0.0f;
+                    C_norm_row[s] = std::isfinite(v) ? v : 0.0f;
                 }
             }
         }

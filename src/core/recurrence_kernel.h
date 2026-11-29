@@ -35,6 +35,13 @@
 #include <cmath>
 #include <cstddef>
 
+#if defined(__SSE2__) || defined(_M_AMD64) || defined(_M_X64)
+#include <emmintrin.h>
+#define MAMBA_REC_SSE2 1
+#else
+#define MAMBA_REC_SSE2 0
+#endif
+
 namespace mamba {
 namespace recurrence {
 
@@ -99,8 +106,42 @@ inline void two_term_element(float& h, float& y, float a_bar, float b_bar_scale,
 //   y    y[headdim], accumulated in place (the caller zeroes it once per step)
 //   B, C B[d_state], C[d_state] for this head and the active MIMO rank
 //   x    x[headdim] for this head
+//
+// The SSE2 path vectorizes over the state-index dimension (4 elements at a
+// time), preserving the per-element arithmetic order:
+//   h = a_bar * h + b_bar_scale * B * x   (new h first)
+//   y += C * h                             (then accumulate with new h)
 inline void two_term_head(float* h, float* y, const float* B, const float* C, const float* x,
                           size_t headdim, size_t d_state, BilinearCoeffs k) noexcept {
+#if MAMBA_REC_SSE2
+    const __m128 va_bar = _mm_set1_ps(k.a_bar);
+    for (size_t d = 0; d < headdim; ++d) {
+        float* h_row = h + d * d_state;
+        const float x_d = x[d];
+        const __m128 vb_bar_x = _mm_set1_ps(k.b_bar_scale * x_d);
+        __m128 vy_acc = _mm_setzero_ps();
+        size_t s = 0;
+        for (; s + 4 <= d_state; s += 4) {
+            __m128 vh = _mm_loadu_ps(h_row + s);
+            __m128 vB = _mm_loadu_ps(B + s);
+            __m128 vC = _mm_loadu_ps(C + s);
+            // h = a_bar * h + b_bar_scale * B * x  (new h)
+            vh = _mm_add_ps(_mm_mul_ps(va_bar, vh), _mm_mul_ps(vb_bar_x, vB));
+            _mm_storeu_ps(h_row + s, vh);
+            // y += C * h  (using NEW h)
+            __m128 vy = _mm_mul_ps(vC, vh);
+            vy_acc = _mm_add_ps(vy_acc, vy);
+        }
+        // Horizontal add of accumulated y contributions
+        float tmp[4];
+        _mm_storeu_ps(tmp, vy_acc);
+        y[d] += tmp[0] + tmp[1] + tmp[2] + tmp[3];
+        // Tail elements (scalar)
+        for (; s < d_state; ++s) {
+            two_term_element(h_row[s], y[d], k.a_bar, k.b_bar_scale, B[s], C[s], x_d);
+        }
+    }
+#else
     for (size_t d = 0; d < headdim; ++d) {
         float* h_row = h + d * d_state;
         const float x_d = x[d];
@@ -108,6 +149,7 @@ inline void two_term_head(float* h, float* y, const float* B, const float* C, co
             two_term_element(h_row[s], y[d], k.a_bar, k.b_bar_scale, B[s], C[s], x_d);
         }
     }
+#endif
 }
 
 } // namespace recurrence

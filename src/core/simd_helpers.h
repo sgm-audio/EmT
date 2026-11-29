@@ -154,6 +154,41 @@ inline void scale(float* __restrict out, const float* __restrict a, float scalar
 #endif
 }
 
+// Sum of squares: sum(a[i] * a[i]) for i in [0, n).
+// Used by RMSNorm to compute the per-state energy efficiently.
+inline float sum_of_squares(const float* __restrict a, size_t n) {
+#if MAMBA_SSE2
+    __m128 vrss = _mm_setzero_ps();
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        __m128 va = _mm_loadu_ps(a + i);
+        vrss = _mm_add_ps(vrss, _mm_mul_ps(va, va));
+    }
+    float tmp[4];
+    _mm_storeu_ps(tmp, vrss);
+    float rss = tmp[0] + tmp[1] + tmp[2] + tmp[3];
+    for (; i < n; ++i) rss += a[i] * a[i];
+    return rss;
+#elif MAMBA_NEON
+    float32x4_t vrss = vdupq_n_f32(0.0f);
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        float32x4_t va = vld1q_f32(a + i);
+        vrss = vmlaq_f32(vrss, va, va);
+    }
+    float tmp[4];
+    vst1q_f32(tmp, vrss);
+    float rss = tmp[0] + tmp[1] + tmp[2] + tmp[3];
+    for (; i < n; ++i) rss += a[i] * a[i];
+    return rss;
+#else
+    #pragma clang loop vectorize(enable)
+    float rss = 0.0f;
+    for (size_t i = 0; i < n; ++i) rss += a[i] * a[i];
+    return rss;
+#endif
+}
+
 } // namespace simd
 } // namespace mamba
 
