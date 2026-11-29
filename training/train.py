@@ -379,6 +379,49 @@ def collate(batch):
     )
 
 
+def run_validation(
+    model: torch.nn.Module,
+    criterion: torch.nn.Module,
+    val_dir: str,
+    cfg: dict,
+    device: str,
+    use_amp: bool,
+    dtype: torch.dtype,
+) -> float:
+    """
+    Run one pass over the validation set and return the average loss.
+    """
+    model.eval()
+    val_dataset = PairedAudioDataset(val_dir, cfg)
+    val_loader = torch.utils.data.DataLoader(
+        val_dataset,
+        batch_size=cfg["batch_size"],
+        num_workers=cfg.get("num_workers", 0),
+        collate_fn=collate,
+        drop_last=True,
+    )
+
+    total_loss = 0.0
+    num_batches = 0
+    scaler = torch.amp.GradScaler(device.split(":")[0], enabled=use_amp)
+
+    with torch.no_grad():
+        for x, y, cond in val_loader:
+            x, y, cond = x.to(device), y.to(device), cond.to(device)
+            with torch.autocast(
+                device_type=device.split(":")[0], dtype=dtype, enabled=use_amp
+            ):
+                pred = model(x, cond=cond)
+                loss = criterion(pred, y)
+            total_loss += float(loss)
+            num_batches += 1
+
+    model.train()
+    if num_batches == 0:
+        return float("nan")
+    return total_loss / num_batches
+
+
 # ---------------------------------------------------------------------------
 # Training loop
 # ---------------------------------------------------------------------------
@@ -388,6 +431,7 @@ def train(
     cfg: dict,
     output_dir: Path,
     dataset_dir: str | None = None,
+    val_dir: str | None = None,
     device: str | None = None,
     use_amp: bool = True,
     resume: str | None = None,
@@ -480,6 +524,14 @@ def train(
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "config.yaml").write_text(yaml.dump(cfg))
 
+    # Validation / early-stopping state
+    val_dir_path = Path(val_dir) if val_dir else None
+    val_every = cfg.get("val_every", cfg.get("save_every", 1000))
+    early_stop_patience = cfg.get("early_stop_patience", 0)
+    best_val_loss = float("inf")
+    patience_counter = 0
+    best_ckpt_path = output_dir / "best.pt"
+
     step = 0
     if resume:
         ckpt = torch.load(resume, map_location=device)
@@ -547,6 +599,42 @@ def train(
                     if scheduler is not None:
                         ckpt_data["scheduler_state_dict"] = scheduler.state_dict()
                     torch.save(ckpt_data, output_dir / f"checkpoint_{step:07d}.pt")
+
+                # Validation + early stopping
+                if val_dir_path and step % val_every == 0:
+                    val_loss = run_validation(
+                        model, criterion, str(val_dir_path), cfg, device, use_amp, dtype
+                    )
+                    val_msg = f"  val_loss={val_loss:.6f}"
+                    if np.isfinite(val_loss):
+                        if val_loss < best_val_loss:
+                            best_val_loss = val_loss
+                            patience_counter = 0
+                            torch.save(
+                                {
+                                    "step": step,
+                                    "model_state_dict": model.state_dict(),
+                                    "val_loss": val_loss,
+                                    "config": cfg,
+                                },
+                                best_ckpt_path,
+                            )
+                            val_msg += " (new best, saved best.pt)"
+                        else:
+                            patience_counter += 1
+                            if (
+                                early_stop_patience > 0
+                                and patience_counter >= early_stop_patience
+                            ):
+                                print(
+                                    f"step {step:>6}  loss={loss.item() * grad_accum:.6f}{val_msg}  "
+                                    f"early stopping (patience {patience_counter}/{early_stop_patience})"
+                                )
+                                done = True
+                                break
+                    print(
+                        f"step {step:>6}  loss={loss.item() * grad_accum:.6f}{val_msg}"
+                    )
 
                 if max_steps is not None and step >= max_steps:
                     print(f"reached --steps {max_steps}; stopping")
@@ -629,6 +717,23 @@ def main():
     p.add_argument(
         "--paired", action="store_true", help="treat --dataset-dir as dry/ + wet/ effect pairs"
     )
+    p.add_argument(
+        "--val-dir",
+        default=None,
+        help="separate validation directory with dry/ + wet/ pairs (enables validation + early stopping)",
+    )
+    p.add_argument(
+        "--val-every",
+        type=int,
+        default=None,
+        help="validate every N steps (default: same as save_every)",
+    )
+    p.add_argument(
+        "--early-stop-patience",
+        type=int,
+        default=None,
+        help="stop after N validations without improvement (0 = disabled)",
+    )
 
     args = p.parse_args()
 
@@ -663,6 +768,12 @@ def main():
         cfg["loss"] = args.loss
     if args.paired:
         cfg["paired"] = True
+    if args.val_dir is not None:
+        cfg["val_dir"] = args.val_dir
+    if args.val_every is not None:
+        cfg["val_every"] = args.val_every
+    if args.early_stop_patience is not None:
+        cfg["early_stop_patience"] = args.early_stop_patience
 
     max_steps = args.steps
     if args.smoke_test:
@@ -676,6 +787,7 @@ def main():
         cfg,
         output_dir=Path(args.output_dir),
         dataset_dir=args.dataset_dir,
+        val_dir=args.val_dir,
         device=args.device,
         use_amp=bool(cfg.get("amp", True)) and not args.no_amp,
         resume=args.resume,

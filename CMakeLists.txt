@@ -97,7 +97,7 @@ add_subdirectory(src/common)
 add_subdirectory(src/ara)
 add_subdirectory(src/clap)
 
-foreach(_tgt IN ITEMS core ara_plugin mamba_synth)
+foreach(_tgt IN ITEMS core ara_plugin mamba_synth mamba_fx)
     target_compile_options(${_tgt} PRIVATE ${EMT_RT_FLAGS} ${EMT_WARN_FLAGS})
 endforeach()
 
@@ -113,18 +113,32 @@ if(CLAP_VALIDATOR_BIN)
     # clap-validator 0.4.1 (and every release with subcommands) needs the
     # `validate` subcommand; passing the bundle path alone exits 2 with
     # "unrecognized subcommand".
-    add_test(NAME clap-validator
+    add_test(NAME clap-validator-synth
         COMMAND ${CMAKE_COMMAND} -E env
         PYTHONPATH="${PROJECT_SOURCE_DIR}/scripts"
         python3 "${PROJECT_SOURCE_DIR}/scripts/clap_validator_launcher.py"
         "${CLAP_VALIDATOR_BIN}" "$<TARGET_FILE:mamba_synth>")
-    add_custom_target(clap-validator
+    add_custom_target(clap-validator-synth
         COMMAND ${CMAKE_COMMAND} -E env
         PYTHONPATH="${PROJECT_SOURCE_DIR}/scripts"
         python3 "${PROJECT_SOURCE_DIR}/scripts/clap_validator_launcher.py"
         "${CLAP_VALIDATOR_BIN}" "$<TARGET_FILE:mamba_synth>"
         DEPENDS mamba_synth
-        COMMENT "Validating CLAP plugin with clap-validator (16 MB stack)"
+        COMMENT "Validating CLAP synth plugin with clap-validator (16 MB stack)"
+        VERBATIM)
+
+    add_test(NAME clap-validator-fx
+        COMMAND ${CMAKE_COMMAND} -E env
+        PYTHONPATH="${PROJECT_SOURCE_DIR}/scripts"
+        python3 "${PROJECT_SOURCE_DIR}/scripts/clap_validator_launcher.py"
+        "${CLAP_VALIDATOR_BIN}" "$<TARGET_FILE:mamba_fx>")
+    add_custom_target(clap-validator-fx
+        COMMAND ${CMAKE_COMMAND} -E env
+        PYTHONPATH="${PROJECT_SOURCE_DIR}/scripts"
+        python3 "${PROJECT_SOURCE_DIR}/scripts/clap_validator_launcher.py"
+        "${CLAP_VALIDATOR_BIN}" "$<TARGET_FILE:mamba_fx>"
+        DEPENDS mamba_fx
+        COMMENT "Validating CLAP FX plugin with clap-validator (16 MB stack)"
         VERBATIM)
 else()
     add_custom_target(clap-validator

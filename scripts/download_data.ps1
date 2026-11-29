@@ -1,9 +1,9 @@
 #!/usr/bin/env pwsh
 #==============================================================================
-# download_data.ps1 — Download audio training data for EmT Mamba-3 model.
+# download_data.ps1 -- Download audio training data for EmT Mamba-3 model.
 #
 # Download strategy (tried in order):
-#   1. aria2c  (multi-source, resume, segmented — preferred)
+#   1. aria2c  (multi-source, resume, segmented -- preferred)
 #   2. Python requests / kaggle API
 #   3. curl
 #   4. wget
@@ -38,7 +38,7 @@ $REPO_ROOT = Split-Path -Parent $SCRIPT_DIR
 # Helpers
 #------------------------------------------------------------------------------
 function Test-Cmd($name) {
-    return (Get-Command $name -ErrorAction SilentlyContinue) -ne $null
+    return $null -ne (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue)
 }
 
 function Invoke-WithRetry([scriptblock]$sb, [int]$attempts) {
@@ -57,7 +57,7 @@ function Invoke-WithRetry([scriptblock]$sb, [int]$attempts) {
     throw $lastError
 }
 
-function Ensure-Dir([string]$path) {
+function Initialize-Directory([string]$path) {
     if (-not (Test-Path $path)) {
         New-Item -ItemType Directory -Path $path -Force | Out-Null
     }
@@ -69,7 +69,7 @@ function Ensure-Dir([string]$path) {
 if (-not [System.IO.Path]::IsPathRooted($OutDir)) {
     $OutDir = Join-Path $REPO_ROOT $OutDir
 }
-Ensure-Dir $OutDir
+Initialize-Directory $OutDir
 
 #------------------------------------------------------------------------------
 # Check for aria2c
@@ -92,15 +92,15 @@ Write-Host ""
 #------------------------------------------------------------------------------
 # Method 1: aria2c (preferred)
 #------------------------------------------------------------------------------
-function Download-WithAria2 {
+function Invoke-Aria2Download {
     param([string]$Source, [string]$DestDir, [string]$Label)
 
     if (-not $haveAria2) { return $false }
 
     Write-Host "[aria2c] Downloading $Label ..." -ForegroundColor Yellow
-    $aria2Exe = (Get-Command aria2c | Select-Object -ExpandProperty Source)
+    $aria2Exe = (Get-Command aria2c -CommandType Application | Select-Object -ExpandProperty Source)
 
-    $args = @(
+    $aria2Args = @(
         "-x", $Aria2Connections,
         "-s", $Aria2Connections,
         "-k", "1M",
@@ -114,7 +114,7 @@ function Download-WithAria2 {
     )
 
     try {
-        & $aria2Exe @args
+        & $aria2Exe @aria2Args
         if ($LASTEXITCODE -eq 0) {
             Write-Host "[aria2c] $Label completed." -ForegroundColor Green
             return $true
@@ -131,10 +131,10 @@ function Download-WithAria2 {
 #------------------------------------------------------------------------------
 # Method 2: Python (kaggle API or requests)
 #------------------------------------------------------------------------------
-function Download-WithPython {
+function Invoke-PythonDownload {
     param([string]$Source, [string]$DestDir, [string]$Label)
 
-    $pythonExe = Join-Path $REPO_ROOT ".venv-train" "Scripts" "python.exe"
+    $pythonExe = Join-Path $REPO_ROOT ".venv-train\Scripts\python.exe"
     if (-not (Test-Path $pythonExe)) {
         $pythonExe = "python"
     }
@@ -160,7 +160,7 @@ def untar(path):
 
 try:
     if source.startswith("kaggle:"):
-        ds = source[len("kragle:"):]
+        ds = source[len("kaggle:"):]
         from kaggle.api.kaggle_api_extended import KaggleApi
         api = KaggleApi()
         api.authenticate()
@@ -196,9 +196,9 @@ except Exception as e:
     $dlScriptPath = Join-Path $env:TEMP "emt_download_$([Guid]::NewGuid()).py"
     $dlScript | Out-File -FilePath $dlScriptPath -Encoding utf8
 
-    $args = @($dlScriptPath, $DestDir, $Source, $Label)
+    $pyArgs = @($dlScriptPath, $DestDir, $Source, $Label)
     try {
-        & $pythonExe @args
+        & $pythonExe @pyArgs
         if ($LASTEXITCODE -eq 0) {
             Write-Host "[python] $Label completed." -ForegroundColor Green
             return $true
@@ -217,19 +217,20 @@ except Exception as e:
 #------------------------------------------------------------------------------
 # Method 3: curl
 #------------------------------------------------------------------------------
-function Download-WithCurl {
+function Invoke-CurlDownload {
     param([string]$Source, [string]$DestDir, [string]$Label)
 
     if (-not $haveCurl) { return $false }
 
     Write-Host "[curl] Downloading $Label ..." -ForegroundColor Yellow
+    $curlExe = (Get-Command curl -CommandType Application | Select-Object -ExpandProperty Source)
     $fname = [System.IO.Path]::GetFileName($Source)
     if (-not $fname) { $fname = "download.bin" }
     $destFile = Join-Path $DestDir $fname
 
-    $args = @("-L", "--continue-at", "-", "--output", $destFile, $Source)
+    $curlArgs = @("-L", "--continue-at", "-", "--output", $destFile, $Source)
     try {
-        & curl @args
+        & $curlExe @curlArgs
         if ($LASTEXITCODE -eq 0) {
             Write-Host "[curl] $Label completed." -ForegroundColor Green
             return $true
@@ -246,15 +247,16 @@ function Download-WithCurl {
 #------------------------------------------------------------------------------
 # Method 4: wget
 #------------------------------------------------------------------------------
-function Download-WithWget {
+function Invoke-WgetDownload {
     param([string]$Source, [string]$DestDir, [string]$Label)
 
     if (-not $haveWget) { return $false }
 
     Write-Host "[wget] Downloading $Label ..." -ForegroundColor Yellow
-    $args = @("-c", "-P", $DestDir, $Source)
+    $wgetExe = (Get-Command wget -CommandType Application | Select-Object -ExpandProperty Source)
+    $wgetArgs = @("-c", "-P", $DestDir, $Source)
     try {
-        & wget @args
+        & $wgetExe @wgetArgs
         if ($LASTEXITCODE -eq 0) {
             Write-Host "[wget] $Label completed." -ForegroundColor Green
             return $true
@@ -271,7 +273,7 @@ function Download-WithWget {
 #------------------------------------------------------------------------------
 # Check if output already has content
 #------------------------------------------------------------------------------
-function Has-Content([string]$dir) {
+function Test-DirectoryContent([string]$dir) {
     if (-not (Test-Path $dir)) { return $false }
     $items = Get-ChildItem $dir -Force -ErrorAction SilentlyContinue
     return ($items | Measure-Object).Count -gt 0
@@ -280,7 +282,7 @@ function Has-Content([string]$dir) {
 #------------------------------------------------------------------------------
 # Main download logic
 #------------------------------------------------------------------------------
-if ($Force -or -not (Has-Content $OutDir)) {
+if ($Force -or -not (Test-DirectoryContent $OutDir)) {
     if ($Dataset) {
         $kaggleSource = "kaggle:$Dataset"
         $downloaded = $false
@@ -289,7 +291,7 @@ if ($Force -or -not (Has-Content $OutDir)) {
         $kaggleUrl = "https://www.kaggle.com/api/v1/datasets/download/$Dataset"
         if ($haveAria2) {
             $downloaded = Invoke-WithRetry {
-                Download-WithAria2 -Source $kaggleUrl -DestDir $OutDir -Label "Kaggle: $Dataset"
+                Invoke-Aria2Download -Source $kaggleUrl -DestDir $OutDir -Label "Kaggle: $Dataset"
             } -attempts $MaxRetries
         }
         if (-not $downloaded -and $haveKaggle) {
@@ -306,17 +308,17 @@ if ($Force -or -not (Has-Content $OutDir)) {
         }
         if (-not $downloaded) {
             $downloaded = Invoke-WithRetry {
-                Download-WithPython -Source $kaggleSource -DestDir $OutDir -Label "Kaggle: $Dataset"
+                Invoke-PythonDownload -Source $kaggleSource -DestDir $OutDir -Label "Kaggle: $Dataset"
             } -attempts $MaxRetries
         }
         if (-not $downloaded -and $haveCurl) {
             $downloaded = Invoke-WithRetry {
-                Download-WithCurl -Source $kaggleUrl -DestDir $OutDir -Label "Kaggle: $Dataset"
+                Invoke-CurlDownload -Source $kaggleUrl -DestDir $OutDir -Label "Kaggle: $Dataset"
             } -attempts $MaxRetries
         }
         if (-not $downloaded -and $haveWget) {
             $downloaded = Invoke-WithRetry {
-                Download-WithWget -Source $kaggleUrl -DestDir $OutDir -Label "Kaggle: $Dataset"
+                Invoke-WgetDownload -Source $kaggleUrl -DestDir $OutDir -Label "Kaggle: $Dataset"
             } -attempts $MaxRetries
         }
 
@@ -329,22 +331,22 @@ if ($Force -or -not (Has-Content $OutDir)) {
 
         if ($haveAria2) {
             $downloaded = Invoke-WithRetry {
-                Download-WithAria2 -Source $Url -DestDir $OutDir -Label "URL: $Url"
+                Invoke-Aria2Download -Source $Url -DestDir $OutDir -Label "URL: $Url"
             } -attempts $MaxRetries
         }
         if (-not $downloaded -and $haveCurl) {
             $downloaded = Invoke-WithRetry {
-                Download-WithCurl -Source $Url -DestDir $OutDir -Label "URL: $Url"
+                Invoke-CurlDownload -Source $Url -DestDir $OutDir -Label "URL: $Url"
             } -attempts $MaxRetries
         }
         if (-not $downloaded -and $haveWget) {
             $downloaded = Invoke-WithRetry {
-                Download-WithWget -Source $Url -DestDir $OutDir -Label "URL: $Url"
+                Invoke-WgetDownload -Source $Url -DestDir $OutDir -Label "URL: $Url"
             } -attempts $MaxRetries
         }
         if (-not $downloaded) {
             $downloaded = Invoke-WithRetry {
-                Download-WithPython -Source $Url -DestDir $OutDir -Label "URL: $Url"
+                Invoke-PythonDownload -Source $Url -DestDir $OutDir -Label "URL: $Url"
             } -attempts $MaxRetries
         }
 
@@ -370,7 +372,7 @@ if ($wavs) {
     $wavs | Select-Object -First 5 | ForEach-Object { Write-Host "    $($_.Name)" -ForegroundColor Gray }
     if ($wavs.Count -gt 5) { Write-Host "    ... and $($wavs.Count - 5) more" -ForegroundColor Gray }
 } else {
-    Write-Host "  (no .wav files found — check archive contents)" -ForegroundColor Yellow
+    Write-Host "  (no .wav files found - check archive contents)" -ForegroundColor Yellow
 }
 
 $zips = Get-ChildItem $OutDir -Include *.zip -ErrorAction SilentlyContinue

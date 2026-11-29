@@ -189,6 +189,25 @@ inline float sum_of_squares(const float* __restrict a, size_t n) {
 #endif
 }
 
+// Rotate two pairs (B0,B1) and (C0,C1) by angle (cos,sin):
+//   B0' = B0*cos - B1*sin
+//   B1' = B0*sin + B1*cos
+//   C0' = C0*cos + C1*sin
+//   C1' = -C0*sin + C1*cos
+inline void rotate_pairs(float& B0, float& B1, float& C0, float& C1,
+                         float cos_a, float sin_a) {
+    float b0_new = B0 * cos_a - B1 * sin_a;
+    float b1_new = B0 * sin_a + B1 * cos_a;
+    float c0_new = C0 * cos_a + C1 * sin_a;
+    float c1_new = -C0 * sin_a + C1 * cos_a;
+    B0 = b0_new; B1 = b1_new; C0 = c0_new; C1 = c1_new;
+}
+
+// Sigmoid: 1 / (1 + exp(-x)). Used by SiLU gate.
+inline float sigmoid(float x) {
+    return 1.0f / (1.0f + std::exp(-x));
+}
+
 } // namespace simd
 } // namespace mamba
 

@@ -8,19 +8,45 @@ namespace mamba {
 extern const clap_plugin_descriptor_t emt_synth_descriptor;
 extern const clap_plugin_descriptor_t emt_fx_descriptor;
 const clap_plugin_t* mamba_synth_create(const clap_host_t* host);
+const clap_plugin_t* mamba_fx_create(const clap_host_t* host);
 
 } // namespace mamba
 
+// EMT_PLUGIN_SYNTH / EMT_PLUGIN_FX: define exactly one to 1 to build a
+// single-plugin .clap. Define both (or neither) to build both plugins.
+// This lets DAWs see each plugin as a separate .clap file.
+#ifndef EMT_PLUGIN_SYNTH
+#define EMT_PLUGIN_SYNTH 1
+#endif
+#ifndef EMT_PLUGIN_FX
+#define EMT_PLUGIN_FX 1
+#endif
+
+static constexpr uint32_t s_plugin_count =
+#if EMT_PLUGIN_SYNTH && EMT_PLUGIN_FX
+    2;
+#else
+    1;
+#endif
+
+static const clap_plugin_descriptor_t* s_descriptors[s_plugin_count] = {
+#if EMT_PLUGIN_SYNTH
+    &mamba::emt_synth_descriptor,
+#endif
+#if EMT_PLUGIN_FX
+    &mamba::emt_fx_descriptor,
+#endif
+};
+
 static uint32_t factory_get_plugin_count(const clap_plugin_factory_t* factory) {
     (void)factory;
-    return 2;
+    return s_plugin_count;
 }
 
 static const clap_plugin_descriptor_t* factory_get_plugin_descriptor(
     const clap_plugin_factory_t* factory, uint32_t index) {
     (void)factory;
-    if (index == 0) return &mamba::emt_synth_descriptor;
-    if (index == 1) return &mamba::emt_fx_descriptor;
+    if (index < s_plugin_count) return s_descriptors[index];
     return nullptr;
 }
 
@@ -28,12 +54,21 @@ static const clap_plugin_t* factory_create_plugin(
     const clap_plugin_factory_t* factory, const clap_host_t* host, const char* plugin_id) {
     (void)factory;
     if (!plugin_id) return nullptr;
-    if (!strcmp(plugin_id, mamba::emt_synth_descriptor.id) || !strcmp(plugin_id, "com.mamba-ssm.synth")) {
+
+#if EMT_PLUGIN_SYNTH
+    if (!strcmp(plugin_id, mamba::emt_synth_descriptor.id) ||
+        !strcmp(plugin_id, "com.mamba-ssm.synth")) {
         return mamba::mamba_synth_create(host);
     }
-    if (!strcmp(plugin_id, mamba::emt_fx_descriptor.id) || !strcmp(plugin_id, "com.mamba-ssm.fx")) {
+#endif
+
+#if EMT_PLUGIN_FX
+    if (!strcmp(plugin_id, mamba::emt_fx_descriptor.id) ||
+        !strcmp(plugin_id, "com.mamba-ssm.fx")) {
         return mamba::mamba_fx_create(host);
     }
+#endif
+
     return nullptr;
 }
 

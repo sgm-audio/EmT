@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 #==============================================================================
-# train_cpu.ps1 — Train the EmT Mamba-3 plugin model on CPU with tmux support,
+# train_cpu.ps1 -- Train the EmT Mamba-3 plugin model on CPU with tmux support,
 # checkpoint resume, and graceful fallbacks.
 #
 # Runs training/train.py on CPU in a tmux session (or foreground). Supports
@@ -36,7 +36,7 @@ param(
     [switch]$SmokeTest,
     [switch]$NoAmp,
     [string]$Resume,            # Path to checkpoint .pt to resume from
-    [switch]$Validate,          # Run validate_export.py after training
+    [switch]$Validate           # Run validate_export.py after training
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,7 +61,7 @@ if ($Resume) { $Resume = Resolve-RepoPath $Resume }
 #------------------------------------------------------------------------------
 # Detect Python
 #------------------------------------------------------------------------------
-$venvPython = Join-Path $REPO_ROOT ".venv-train" "Scripts" "python.exe"
+$venvPython = Join-Path $REPO_ROOT ".venv-train\Scripts\python.exe"
 if (-not (Test-Path $venvPython)) {
     $venvPython = "python"
 }
@@ -96,8 +96,9 @@ if ($UseTmux -and -not $haveTmux) {
 #------------------------------------------------------------------------------
 # Build training command
 #------------------------------------------------------------------------------
+$trainScript = Join-Path $REPO_ROOT "training\train.py"
 $trainArgs = @(
-    "training/train.py"
+    $trainScript
     "--config", $Config
     "--device", "cpu"
     "--output-dir", $OutputDir
@@ -123,16 +124,19 @@ if ($Validate) {
     $trainArgs += @("--validate")
 }
 
-# Override seq_len and lr via config if needed (CLI overrides in train.py
-# support --lr and --seq-len)
-if ($Lr -ne 1.0e-3) {
+# Override seq_len and lr via config if explicitly provided
+if ($PSBoundParameters.ContainsKey("Lr")) {
     $trainArgs += @("--lr", $Lr)
 }
-if ($SeqLen -ne 2048) {
+if ($PSBoundParameters.ContainsKey("SeqLen")) {
     $trainArgs += @("--seq-len", $SeqLen)
 }
 
-$trainCmd = "& `"$venvPython`" " + ($trainArgs -join ' " "')
+$quotedArgs = ($trainArgs | ForEach-Object {
+    $s = [string]$_
+    if ($s -match '\s') { "`"$s`"" } else { $s }
+}) -join " "
+$trainCmd = "& `"$venvPython`" $quotedArgs"
 
 Write-Host "Training command:" -ForegroundColor Gray
 Write-Host "  $trainCmd" -ForegroundColor Gray
@@ -172,16 +176,19 @@ function Run-InTmux {
 # Run in foreground
 #------------------------------------------------------------------------------
 function Run-Foreground {
-    param([string]$Command)
+    param([string]$PythonExe, [string[]]$TrainArgs)
 
     Write-Host "Running in foreground (Ctrl+C to stop)..." -ForegroundColor Yellow
     Write-Host ""
 
-    # Invoke the command directly
-    iex $Command
-
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Training failed with exit code $LASTEXITCODE"
+    Push-Location $REPO_ROOT
+    try {
+        & $PythonExe @TrainArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "Training failed with exit code $LASTEXITCODE"
+        }
+    } finally {
+        Pop-Location
     }
 }
 
@@ -191,7 +198,7 @@ function Run-Foreground {
 if ($UseTmux) {
     Run-InTmux -Session $TmuxSession -Command $trainCmd
 } else {
-    Run-Foreground -Command $trainCmd
+    Run-Foreground -PythonExe $venvPython -TrainArgs $trainArgs
 }
 
 Write-Host ""
