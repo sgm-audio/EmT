@@ -46,9 +46,12 @@ def main():
 
         print(f"Poll {poll:3d}: status={status_str}" + (f" | failure={failure}" if failure else ""))
 
-        if status_str not in ("RUNNING", "PENDING", "QUEUED"):
+        # Extract just the status name from the enum string (e.g. "KernelWorkerStatus.RUNNING" -> "RUNNING")
+        status_name = status_str.split(".")[-1] if "." in status_str else status_str
+
+        if status_name not in ("RUNNING", "PENDING", "QUEUED"):
             # Terminal state
-            if status_str == "COMPLETE":
+            if status_name == "COMPLETE":
                 print("\n*** KERNEL COMPLETE! Downloading artifacts... ***")
                 try:
                     files, _ = api.kernels_output(
