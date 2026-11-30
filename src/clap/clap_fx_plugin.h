@@ -33,6 +33,7 @@ struct alignas(64) FxState {
     bool is_active;
     std::atomic<bool> is_processing{false};
     std::atomic<bool> weights_loaded;
+    double loaded_sample_rate{-1.0};
 
     // Param smoothing (shared with synth's infrastructure for simplicity)
     alignas(64) ParamSmooth params[FX_PARAM_COUNT];

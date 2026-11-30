@@ -142,6 +142,9 @@ struct MambaSynth {
     std::atomic<bool> weights_loaded;
     bool state_mirror_idle_published{false};
 
+    double loaded_sample_rate{-1.0};
+
+
     // Per-parameter smoothing state, with cache-line alignment on the
     // first one. The audio thread reads target/current atomically.
     alignas(64) ParamSmooth params[PARAM_COUNT];

@@ -69,14 +69,12 @@ static bool fx_init(const clap_plugin_t* plugin) {
     f->bypass_state.store(BYPASS_PROCESSING, std::memory_order_relaxed);
     f->bypass_fade.store(0.0f, std::memory_order_relaxed);
     f->weight_path[0] = '\0';
+    f->loaded_sample_rate = -1.0;
     f->thread_check.set_host(f->host);
 
-    // Auto-load trained weights so the FX passes audio immediately on load.
-    // Tries EMT_WEIGHTS/MAMBA_WEIGHTS env vars, then models/trained_model.bin,
-    // then models/test_model.bin.  Non-fatal: init succeeds even with no
-    // weights file (plugin runs as a dry-through gain/mix).
-    fx_load_weights(f, "");
-
+    // Do NOT auto-load weights here.  The correct model depends on the
+    // sample rate, which is only known at activate() time.  See
+    // fx_load_weights_for_rate() called from fx_activate().
     return true;
 }
 
@@ -108,6 +106,19 @@ static bool fx_activate(const clap_plugin_t* plugin, double sample_rate,
     const bool bypassed = f->bypass_target.load(std::memory_order_acquire);
     f->bypass_state.store(bypassed ? BYPASS_BYPASSED : BYPASS_PROCESSING, std::memory_order_relaxed);
     f->bypass_fade.store(bypassed ? 1.0f : 0.0f, std::memory_order_relaxed);
+
+    // Sample-rate-aware model selection:
+    //   >= 88.2 kHz  -> small 1-layer model (models/trained_model_192k.bin)
+    //   <  88.2 kHz  -> full 3-layer model (models/trained_model.bin)
+    const bool need_small = sample_rate >= 88200.0;
+    if (need_small && f->loaded_sample_rate < 88200.0) {
+        fx_load_weights(f, "models/trained_model_192k.bin");
+    } else if (!need_small && f->loaded_sample_rate >= 88200.0) {
+        fx_load_weights(f, "models/trained_model.bin");
+    } else if (f->loaded_sample_rate < 0.0) {
+        // First activation: load default model for this sample rate
+        fx_load_weights(f, "");
+    }
     return true;
 }
 
@@ -374,6 +385,8 @@ bool fx_load_weights(FxState* f, const char* path) {
     f->weights_loaded.store(true, std::memory_order_release);
     std::strncpy(f->weight_path, path, sizeof(f->weight_path) - 1);
     f->weight_path[sizeof(f->weight_path) - 1] = '\0';
+    f->loaded_sample_rate =
+        (std::strstr(path, "192k") != nullptr) ? 192000.0 : 44100.0;
     return true;
 }
 

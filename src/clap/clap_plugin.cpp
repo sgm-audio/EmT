@@ -137,13 +137,11 @@ static bool plugin_init(const clap_plugin_t* plugin) {
     m->conditioning.write(initial_frame);
 
     m->weight_path[0] = '\0';
+    m->loaded_sample_rate = -1.0;
 
-    // Auto-load trained weights so the synth produces sound immediately on load.
-    // Tries EMT_WEIGHTS/MAMBA_WEIGHTS env vars, then models/trained_model.bin,
-    // then models/test_model.bin.  Non-fatal: init succeeds even with no
-    // weights file (voices run the SSM core but output zeros until weights load).
-    m->load_weights("");
-
+    // Do NOT auto-load weights here.  The correct model depends on the
+    // sample rate, which is only known at activate() time.  See
+    // plugin_activate() which loads the appropriate model based on sample rate.
     // Initialize thread-check helper with the host we were created with.
     m->thread_check.set_host(m->host);
 
@@ -221,6 +219,19 @@ static bool plugin_activate(const clap_plugin_t* plugin,
         va.key.store(-1, std::memory_order_relaxed);
         va.channel.store(-1, std::memory_order_relaxed);
         va.velocity.store(0.0f, std::memory_order_relaxed);
+    }
+
+    // Sample-rate-aware model selection:
+    //   >= 88.2 kHz  -> small 1-layer model (models/trained_model_192k.bin)
+    //   <  88.2 kHz  -> full 3-layer model (models/trained_model.bin)
+    const bool need_small = sample_rate >= 88200.0;
+    if (need_small && m->loaded_sample_rate < 88200.0) {
+        m->load_weights("models/trained_model_192k.bin");
+    } else if (!need_small && m->loaded_sample_rate >= 88200.0) {
+        m->load_weights("models/trained_model.bin");
+    } else if (m->loaded_sample_rate < 0.0) {
+        // First activation: load default model for this sample rate
+        m->load_weights("");
     }
 
     return true;
@@ -928,6 +939,8 @@ bool MambaSynth::load_weights(const char* path) {
     // Record the loaded path so state save can round-trip it.
     std::strncpy(weight_path, path, MAX_WEIGHT_PATH - 1);
     weight_path[MAX_WEIGHT_PATH - 1] = '\0';
+    loaded_sample_rate =
+        (std::strstr(path, "192k") != nullptr) ? 192000.0 : 44100.0;
 
     return true;
 }

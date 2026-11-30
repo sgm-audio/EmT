@@ -1,0 +1,43 @@
+# Tiny Mamba-3 config for 192 kHz real-time audio processing.
+#
+# Smallest practical shape: ds=16, dm=1, di=32, nh=2, hd=16, 1 layer.
+# Estimated cost at 192 kHz: ~0.7-1.0 us/sample (~13-20% of one core),
+# well within the 25% budget even at 2048-sample blocks.
+
+# Architecture
+# ------------
+d_state: 16
+d_model: 1          # scalar raw audio
+d_inner: 32
+nheads: 2
+headdim: 16
+num_layers: 1
+mimo_rank: 1
+cond_dim: 32
+
+# Objective
+# ---------
+loss: hybrid
+loss_weights: {time: 1.0, sisdr: 1.0, stft: 1.0}
+loss_preemph: 0.97
+
+# Training
+# --------
+batch_size: 8
+seq_len: 4096
+sample_rate: 44100
+epochs: 30
+lr: 1.0e-3
+weight_decay: 0.01
+betas: [0.9, 0.999]
+grad_accum: 4
+optimizer: adamw
+scheduler: cosine
+warmup_steps: 100
+save_every: 500
+seed: 42
+
+# Performance
+# -----------
+amp: false
+num_workers: 0
